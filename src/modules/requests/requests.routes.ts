@@ -1,0 +1,38 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import multer from 'multer';
+import { requireAuth, requireAccountTypes } from '../../middlewares/auth.middleware';
+import { requireCompanyAccess } from '../../middlewares/tenant.middleware';
+import { AccountType } from '../../constants/enums';
+import { asyncHandler } from '../../utils/asyncHandler';
+import {
+  createEmployeeRequest,
+  downloadRequestEvidence,
+  listEmployeeRequests,
+  reviewEmployeeRequest,
+} from './requests.controller';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+function handleEvidenceUpload(req: Request, res: Response, next: NextFunction) {
+  upload.single('evidence')(req, res, (error: unknown) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: 'La evidencia excede el máximo de 15 MB.' });
+    }
+    return res.status(400).json({ message: 'No se pudo procesar la evidencia adjunta.' });
+  });
+}
+
+const router = Router({ mergeParams: true });
+router.use(
+  requireAuth,
+  requireAccountTypes(AccountType.OWNER, AccountType.EMPLOYEE),
+  requireCompanyAccess
+);
+
+router.get('/', asyncHandler(listEmployeeRequests));
+router.post('/', handleEvidenceUpload, asyncHandler(createEmployeeRequest));
+router.get('/:requestId/evidence', asyncHandler(downloadRequestEvidence));
+router.patch('/:requestId/review', asyncHandler(reviewEmployeeRequest));
+
+export default router;

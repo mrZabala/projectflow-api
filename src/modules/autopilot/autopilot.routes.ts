@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { requireAuth,requireAccountTypes } from '../../middlewares/auth.middleware';
+import { requireCompanyAccess } from '../../middlewares/tenant.middleware';
+import { requireProjectPermission } from '../../middlewares/permission.middleware';
+import { AccountType } from '../../constants/enums';
+import { asyncHandler } from '../../utils/asyncHandler';
+import { getRiskReport,applyRebalance } from './autopilot.controller';
+import { validateBody } from '../../middlewares/validate.middleware';
+import { rebalanceSchema } from './autopilot.schemas';
+const router=Router({mergeParams:true});
+router.use(requireAuth,requireAccountTypes(AccountType.OWNER,AccountType.EMPLOYEE),requireCompanyAccess);
+router.get('/:projectId/autopilot/risk-report',requireProjectPermission('project.view'),asyncHandler(getRiskReport));
+router.post('/:projectId/autopilot/rebalance',requireProjectPermission('workitem.edit'),validateBody(rebalanceSchema),asyncHandler(applyRebalance));
+export default router;
