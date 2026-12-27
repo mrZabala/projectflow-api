@@ -3,6 +3,9 @@ import {
   listNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  streamNotifications,
+  getNotificationChannels,
+  upsertNotificationChannels,
 } from './notifications.controller';
 import { requireAuth, requireAccountTypes } from '../../middlewares/auth.middleware';
 import { requireCompanyAccess } from '../../middlewares/tenant.middleware';
@@ -16,6 +19,9 @@ router.use(
   requireCompanyAccess
 );
 
+router.get('/stream', streamNotifications);
+router.get('/channels', asyncHandler(getNotificationChannels));
+router.put('/channels', requireAccountTypes(AccountType.OWNER), asyncHandler(upsertNotificationChannels));
 router.get('/', asyncHandler(listNotifications));
 router.post('/read-all', asyncHandler(markAllNotificationsRead));
 router.patch('/:notificationId/read', asyncHandler(markNotificationRead));

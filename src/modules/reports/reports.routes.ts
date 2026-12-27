@@ -5,6 +5,7 @@ import {
   getSprintBurndownReport,
   exportProjectReport,
 } from './reports.controller';
+import { getAgileChartsReport, getExecutiveReportHtml } from './agile-reports.controller';
 import { requireAuth, requireAccountTypes } from '../../middlewares/auth.middleware';
 import { requireCompanyAccess } from '../../middlewares/tenant.middleware';
 import { requireProjectPermission } from '../../middlewares/permission.middleware';
@@ -37,6 +38,16 @@ router.get(
   '/:projectId/reports/export',
   requireProjectPermission('project.view'),
   asyncHandler(exportProjectReport)
+);
+router.get(
+  '/:projectId/reports/agile-charts',
+  requireProjectPermission('project.view'),
+  asyncHandler(getAgileChartsReport)
+);
+router.get(
+  '/:projectId/reports/executive-pdf',
+  requireProjectPermission('project.view'),
+  asyncHandler(getExecutiveReportHtml)
 );
 
 export default router;

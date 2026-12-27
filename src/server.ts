@@ -1,4 +1,6 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
 import { app } from './app';
 import { db, testDbConnection } from './config/db';
 
@@ -14,8 +16,21 @@ for (const key of requiredEnvVars) {
 
 const PORT = Number(process.env.PORT || 4000);
 
+async function ensureEnterpriseV2Schema() {
+  try {
+    const sqlPath = path.resolve(__dirname, '../sql/024_productivity_roadmap_budget_pulse.sql');
+    if (fs.existsSync(sqlPath)) {
+      const sql = fs.readFileSync(sqlPath, 'utf8');
+      await db.query(sql);
+    }
+  } catch (err: any) {
+    console.warn('⚠️ Aviso al asegurar esquema 024:', err?.message);
+  }
+}
+
 async function bootstrap() {
   await testDbConnection();
+  await ensureEnterpriseV2Schema();
   const server = app.listen(PORT, () => {
     console.log(`🚀 API corriendo en http://localhost:${PORT}`);
     if (process.env.NODE_ENV !== 'production') {

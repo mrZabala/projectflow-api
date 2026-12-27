@@ -1,16 +1,35 @@
+import fs from 'fs/promises';
+import path from 'path';
+
 interface StorageConfig {
   projectUrl: string;
   secretKey: string;
 }
 
-function getStorageConfig(): StorageConfig {
+function getStorageConfig(): StorageConfig | null {
   const projectUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '');
   const secretKey =
     process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!projectUrl || !secretKey) {
-    throw new Error('Configura SUPABASE_URL y SUPABASE_SECRET_KEY para usar almacenamiento de archivos.');
+    return null;
   }
   return { projectUrl, secretKey };
+}
+
+function getLocalStorageRoot(): string {
+  return process.env.LOCAL_STORAGE_DIR?.trim() || path.resolve(process.cwd(), 'uploads');
+}
+
+function resolveLocalPath(bucket: string, objectPath: string): string {
+  const root = getLocalStorageRoot();
+  const safeParts = [bucket, ...objectPath.split('/')].map((p) =>
+    p.replace(/[^a-zA-Z0-9._-]/g, '_')
+  );
+  const fullPath = path.resolve(root, ...safeParts);
+  if (!fullPath.startsWith(path.resolve(root))) {
+    throw new Error('Ruta de archivo inválida.');
+  }
+  return fullPath;
 }
 
 function encodeObjectPath(objectPath: string) {
@@ -144,7 +163,15 @@ export async function uploadPrivateObject(
   file: Buffer,
   contentType: string
 ) {
-  const { projectUrl, secretKey } = getStorageConfig();
+  const cfg = getStorageConfig();
+  if (!cfg) {
+    const target = resolveLocalPath(bucket, objectPath);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, file);
+    await fs.writeFile(`${target}.meta.json`, JSON.stringify({ contentType }), 'utf8');
+    return;
+  }
+  const { projectUrl, secretKey } = cfg;
   if (file.byteLength > 6 * 1024 * 1024) {
     await uploadResumableObject(bucket, objectPath, file, contentType, projectUrl, secretKey);
     return;
@@ -166,7 +193,20 @@ export async function uploadPrivateObject(
 }
 
 export async function downloadPrivateObject(bucket: string, objectPath: string) {
-  const { projectUrl, secretKey } = getStorageConfig();
+  const cfg = getStorageConfig();
+  if (!cfg) {
+    const target = resolveLocalPath(bucket, objectPath);
+    const file = await fs.readFile(target);
+    let contentType = 'application/octet-stream';
+    try {
+      const meta = JSON.parse(await fs.readFile(`${target}.meta.json`, 'utf8'));
+      if (meta?.contentType) contentType = String(meta.contentType);
+    } catch {
+      // ignore missing meta
+    }
+    return { contentType, file };
+  }
+  const { projectUrl, secretKey } = cfg;
   const response = await fetch(
     `${projectUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${encodeObjectPath(objectPath)}`,
     {
@@ -184,7 +224,14 @@ export async function downloadPrivateObject(bucket: string, objectPath: string) 
 }
 
 export async function deletePrivateObject(bucket: string, objectPath: string) {
-  const { projectUrl, secretKey } = getStorageConfig();
+  const cfg = getStorageConfig();
+  if (!cfg) {
+    const target = resolveLocalPath(bucket, objectPath);
+    await fs.rm(target, { force: true });
+    await fs.rm(`${target}.meta.json`, { force: true });
+    return;
+  }
+  const { projectUrl, secretKey } = cfg;
   const response = await fetch(`${projectUrl}/storage/v1/object/${encodeURIComponent(bucket)}`, {
     method: 'DELETE',
     headers: {

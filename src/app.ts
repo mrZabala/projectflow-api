@@ -11,7 +11,7 @@ import backofficeRoutes from './modules/backoffice/backoffice.routes';
 import companiesRoutes from './modules/companies/companies.routes';
 import { gitWebhookRouter } from './modules/integrations/integrations.routes';
 import { errorHandler } from './middlewares/error.middleware';
-import { getPublicPulse } from './modules/client-pulse/client-pulse.controller';
+import { getPublicPulse, respondPublicPulse } from './modules/client-pulse/client-pulse.controller';
 import { asyncHandler } from './utils/asyncHandler';
 import { db } from './config/db';
 
@@ -69,6 +69,7 @@ app.use('/api/backoffice', apiLimiter, backofficeRoutes);
 app.use('/api/companies', apiLimiter, companiesRoutes);
 app.use('/api/webhooks/git', publicLimiter, gitWebhookRouter);
 app.get('/api/public/pulse/:token', publicLimiter, asyncHandler(getPublicPulse));
+app.post('/api/public/pulse/:token/respond', publicLimiter, asyncHandler(respondPublicPulse));
 
 app.get('/health', async (_req, res) => {
   try {

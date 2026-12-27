@@ -82,7 +82,7 @@ export async function searchCompany(req: Request, res: Response) {
   const digits = q.match(/^#?(\d+)$/)?.[1];
   const values = [companyId, user.sub, user.account_type, term, digits || null, limit];
 
-  const [projects, workItems, wikiPages, pullRequests, canSearchEmployees] = await Promise.all([
+  const [projects, workItems, wikiPages, pullRequests, documents, canSearchEmployees] = await Promise.all([
     db.query(
       `${ACCESSIBLE_PROJECTS_CTE}
        SELECT id, name, slug, description FROM accessible_projects
@@ -128,6 +128,16 @@ export async function searchCompany(req: Request, res: Response) {
        ORDER BY link.created_at DESC LIMIT $6`,
       values
     ),
+    db.query(
+      `${ACCESSIBLE_PROJECTS_CTE}
+       SELECT d.id, d.project_id, p.name AS project_name, d.title, d.file_name, d.category
+       FROM project_documents d
+       JOIN accessible_projects p ON p.id = d.project_id
+       WHERE d.company_id = $1
+         AND (d.title ILIKE $4 ESCAPE '\\' OR d.file_name ILIKE $4 ESCAPE '\\')
+       ORDER BY d.created_at DESC LIMIT $6`,
+      values
+    ),
     user.account_type === AccountType.OWNER ||
       userHasCompanyPermission(user.sub, user.account_type, companyId, 'employee.manage'),
   ]);
@@ -149,6 +159,7 @@ export async function searchCompany(req: Request, res: Response) {
       work_items: workItems.rows,
       wiki_pages: wikiPages.rows,
       pull_requests: pullRequests.rows,
+      documents: documents.rows,
       employees: employees.rows,
     },
   });

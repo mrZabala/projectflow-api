@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/db';
 import { buildPaginatedResponse } from '../../utils/pagination';
+import { subscribeSse } from '../../utils/realtimeHub';
 
 const listNotificationsQuerySchema = z.object({
   unread_only: z
@@ -92,4 +93,54 @@ export async function markAllNotificationsRead(req: Request, res: Response) {
     message: 'Todas las notificaciones fueron marcadas como leídas.',
     updated_count: rowCount || 0,
   });
+}
+
+export function streamNotifications(req: Request, res: Response) {
+  const { companyId } = req.params;
+  const userId = req.user!.sub;
+  subscribeSse(companyId, userId, res);
+}
+
+export async function getNotificationChannels(req: Request, res: Response) {
+  const { companyId } = req.params;
+  const { rows } = await db.query(
+    `SELECT company_id, slack_webhook_url, teams_webhook_url, smtp_enabled, updated_at
+     FROM company_notification_channels WHERE company_id = $1`,
+    [companyId]
+  );
+  return res.json({
+    data: rows[0] || {
+      company_id: companyId,
+      slack_webhook_url: '',
+      teams_webhook_url: '',
+      smtp_enabled: false,
+    },
+  });
+}
+
+const channelsSchema = z.object({
+  slack_webhook_url: z.string().url().or(z.literal('')).optional().nullable(),
+  teams_webhook_url: z.string().url().or(z.literal('')).optional().nullable(),
+  smtp_enabled: z.boolean().optional(),
+});
+
+export async function upsertNotificationChannels(req: Request, res: Response) {
+  const { companyId } = req.params;
+  const parsed = channelsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'URLs de webhook inválidas.' });
+  }
+  const { slack_webhook_url, teams_webhook_url, smtp_enabled } = parsed.data;
+  const { rows } = await db.query(
+    `INSERT INTO company_notification_channels (company_id, slack_webhook_url, teams_webhook_url, smtp_enabled, updated_at)
+     VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (company_id) DO UPDATE SET
+       slack_webhook_url = EXCLUDED.slack_webhook_url,
+       teams_webhook_url = EXCLUDED.teams_webhook_url,
+       smtp_enabled = EXCLUDED.smtp_enabled,
+       updated_at = NOW()
+     RETURNING company_id, slack_webhook_url, teams_webhook_url, smtp_enabled, updated_at`,
+    [companyId, slack_webhook_url || null, teams_webhook_url || null, Boolean(smtp_enabled)]
+  );
+  return res.json({ message: 'Canales de notificación guardados.', data: rows[0] });
 }
