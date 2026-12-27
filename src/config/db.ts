@@ -9,12 +9,25 @@ const poolMax =
     ? configuredPoolMax
     : 15;
 
+const connectionString = process.env.DATABASE_URL || '';
+const isLocalDb = /localhost|127\.0\.0\.1/i.test(connectionString);
+const useSsl =
+  process.env.DB_SSL === 'true'
+    ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' }
+    : process.env.DB_SSL === 'false' || isLocalDb
+      ? false
+      : { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' };
+
 export const db = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  connectionString,
+  ssl: useSsl,
   max: poolMax,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
+});
+
+db.on('error', (err) => {
+  console.error('⚠️ Error inesperado en cliente inactivo de PostgreSQL:', err.message);
 });
 
 export async function testDbConnection() {

@@ -80,10 +80,11 @@ async function issueSession(user: any, res: Response, rememberMe = true) {
   await db.query(`UPDATE users SET last_accessed_at = NOW() WHERE id = $1`, [user.id]);
 
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = (process.env.COOKIE_SAME_SITE as 'lax' | 'strict' | 'none' | undefined) || 'lax';
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    sameSite,
     ...(rememberMe ? { expires: expiresAt } : {}),
   });
 
@@ -257,6 +258,27 @@ export async function refresh(req: Request, res: Response) {
       return res.status(401).json({ message: 'Sesión inválida o revocada' });
     }
     const user = rows[0];
+
+    // Rotación de refresh token: revocar el anterior y emitir uno nuevo
+    const newRefreshToken = signRefreshToken(user.id);
+    const expiresAt = new Date(
+      Date.now() + Number(process.env.REFRESH_EXPIRES_DAYS || 7) * 86400000
+    );
+    await db.query(`UPDATE refresh_tokens SET revoked = TRUE WHERE id = $1`, [user.id && rows[0].id ? rows[0].id : 0]);
+    await db.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
+      [user.id, hashToken(newRefreshToken), expiresAt]
+    );
+
+    const isProd = process.env.NODE_ENV === 'production';
+    const sameSite = (process.env.COOKIE_SAME_SITE as 'lax' | 'strict' | 'none' | undefined) || 'lax';
+    res.cookie(REFRESH_COOKIE_NAME, newRefreshToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite,
+      expires: expiresAt,
+    });
+
     const accessToken = signAccessToken({
       sub: user.id,
       email: user.email,
@@ -277,10 +299,11 @@ export async function logout(req: Request, res: Response) {
     await db.query(`UPDATE refresh_tokens SET revoked = TRUE WHERE token_hash = $1`, [hashToken(token)]);
   }
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = (process.env.COOKIE_SAME_SITE as 'lax' | 'strict' | 'none' | undefined) || 'lax';
   res.clearCookie(REFRESH_COOKIE_NAME, {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    sameSite,
   });
   res.json({ message: 'Sesión cerrada correctamente' });
 }
@@ -305,11 +328,36 @@ export async function requestPasswordReset(req: Request, res: Response) {
 }
 
 export async function changeMyPassword(req: Request, res: Response) {
-  const { new_password } = req.body;
-  const hash = await bcrypt.hash(new_password, 12);
+  const { current_password, new_password } = req.body || {};
+  if (!new_password || typeof new_password !== 'string' || new_password.trim().length < 8) {
+    return res.status(400).json({ message: 'La nueva contraseña debe tener al menos 8 caracteres.' });
+  }
+
+  const { rows } = await db.query(
+    `SELECT id, password_hash, must_change_password FROM users WHERE id = $1`,
+    [req.user!.sub]
+  );
+  if (rows.length === 0) {
+    return res.status(404).json({ message: 'Usuario no encontrado.' });
+  }
+
+  const user = rows[0];
+  if (!user.must_change_password) {
+    if (!current_password || typeof current_password !== 'string') {
+      return res.status(400).json({ message: 'Debes proporcionar tu contraseña actual.' });
+    }
+    const valid = await bcrypt.compare(current_password, user.password_hash);
+    if (!valid) {
+      return res.status(400).json({ message: 'La contraseña actual es incorrecta.' });
+    }
+  }
+
+  const hash = await bcrypt.hash(new_password.trim(), 12);
   await db.query(
     `UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2`,
     [hash, req.user!.sub]
   );
+  // Revocar todas las sesiones de refresh token anteriores
+  await db.query(`UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = $1`, [req.user!.sub]);
   res.json({ message: 'Contraseña actualizada correctamente.' });
 }

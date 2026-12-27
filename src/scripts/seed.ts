@@ -7,8 +7,11 @@ dotenv.config();
 
 async function seed() {
   const name = process.env.SEED_ADMIN_NAME || 'Eliezer Peña';
-  const email = (process.env.SEED_ADMIN_EMAIL || 'admin@projectflow.app').toLowerCase();
-  const password = process.env.SEED_ADMIN_PASSWORD || 'Admin1234!';
+  const email = (process.env.SEED_ADMIN_EMAIL || 'admin@tamoenwork.app').toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!password || password.length < 12) {
+    throw new Error('SEED_ADMIN_PASSWORD es obligatorio y debe tener al menos 12 caracteres.');
+  }
 
   const existing = await db.query(
     `SELECT id FROM users WHERE LOWER(email) = $1 AND account_type = $2`,

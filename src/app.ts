@@ -13,6 +13,7 @@ import { gitWebhookRouter } from './modules/integrations/integrations.routes';
 import { errorHandler } from './middlewares/error.middleware';
 import { getPublicPulse } from './modules/client-pulse/client-pulse.controller';
 import { asyncHandler } from './utils/asyncHandler';
+import { db } from './config/db';
 
 export const app = express();
 
@@ -41,7 +42,9 @@ app.use(
 );
 app.use(cookieParser());
 
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+}
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -49,11 +52,35 @@ const authLimiter = rateLimit({
   message: { message: 'Demasiados intentos. Intenta de nuevo en 15 minutos.' },
 });
 
-app.use('/api/auth', authLimiter, authRoutes);
-app.use('/api/backoffice', backofficeRoutes);
-app.use('/api/companies', companiesRoutes);
-app.use('/api/webhooks/git', gitWebhookRouter);
-app.get('/api/public/pulse/:token', asyncHandler(getPublicPulse));
+const publicLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { message: 'Demasiadas solicitudes. Intenta nuevamente en un minuto.' },
+});
 
-app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+const apiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 300,
+  message: { message: 'Límite de solicitudes excedido. Intenta nuevamente en breve.' },
+});
+
+app.use('/api/auth', authLimiter, authRoutes);
+app.use('/api/backoffice', apiLimiter, backofficeRoutes);
+app.use('/api/companies', apiLimiter, companiesRoutes);
+app.use('/api/webhooks/git', publicLimiter, gitWebhookRouter);
+app.get('/api/public/pulse/:token', publicLimiter, asyncHandler(getPublicPulse));
+
+app.get('/health', async (_req, res) => {
+  try {
+    await db.query('SELECT 1');
+    res.json({ status: 'ok', db: 'connected' });
+  } catch {
+    res.status(503).json({ status: 'error', db: 'disconnected' });
+  }
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ message: 'Ruta de API no encontrada.' });
+});
+
 app.use(errorHandler);

@@ -11,9 +11,17 @@ async function migrate() {
     throw new Error('Falta DIRECT_URL o DATABASE_URL en las variables de entorno.');
   }
 
+  const isLocalDb = /localhost|127\.0\.0\.1/i.test(connectionString);
+  const useSsl =
+    process.env.DB_SSL === 'true'
+      ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' }
+      : process.env.DB_SSL === 'false' || isLocalDb
+        ? false
+        : { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' };
+
   const client = new Client({
     connectionString,
-    ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false },
+    ssl: useSsl,
   });
 
   await client.connect();

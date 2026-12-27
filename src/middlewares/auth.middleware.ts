@@ -10,6 +10,13 @@ declare global {
   }
 }
 
+const ALLOWED_WHEN_PASSWORD_EXPIRED = [
+  '/api/auth/change-password',
+  '/api/auth/me',
+  '/api/auth/logout',
+  '/api/auth/refresh',
+];
+
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) {
@@ -19,6 +26,17 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   try {
     const token = authHeader.split(' ')[1];
     req.user = verifyAccessToken(token);
+
+    if (
+      req.user.must_change_password &&
+      !ALLOWED_WHEN_PASSWORD_EXPIRED.some((p) => req.originalUrl.startsWith(p))
+    ) {
+      return res.status(403).json({
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        message: 'Debes actualizar tu contraseña antes de acceder al sistema.',
+      });
+    }
+
     next();
   } catch {
     return res.status(401).json({ message: 'Sesión expirada o token inválido.' });
